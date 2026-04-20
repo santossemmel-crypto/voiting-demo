@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Live Voting – Präsentation</title>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Segoe UI', sans-serif; background: #0f0f1a; color: white; min-height: 100vh; }
+
+    .page { display: none; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; padding: 24px; }
+    .page.active { display: flex; }
+
+    /* VOTE PAGE */
+    #votePage { background: linear-gradient(135deg, #1a1a2e, #16213e, #0f3460); }
+    #votePage h1 { font-size: 1.8rem; margin-bottom: 8px; text-align: center; }
+    #votePage p { color: #aaa; margin-bottom: 32px; text-align: center; }
+    .options-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; width: 100%; max-width: 400px; }
+    .option-btn {
+      background: rgba(255,255,255,0.08); border: 2px solid rgba(255,255,255,0.15);
+      border-radius: 16px; padding: 28px 16px; font-size: 1.1rem; color: white;
+      cursor: pointer; transition: all 0.2s; text-align: center;
+    }
+    .option-btn:hover { background: rgba(255,255,255,0.18); border-color: #4fc3f7; }
+    .option-btn.selected { background: #4fc3f7; border-color: #4fc3f7; color: #0f0f1a; font-weight: bold; }
+    .option-btn .emoji { font-size: 2rem; display: block; margin-bottom: 8px; }
+    #votedMsg { display: none; flex-direction: column; align-items: center; gap: 12px; margin-top: 28px; text-align: center; }
+    #votedMsg .big { font-size: 3rem; }
+    #votedMsg p { color: #4fc3f7; font-size: 1.1rem; }
+
+    /* RESULTS PAGE */
+    #resultsPage { background: linear-gradient(135deg, #0f0f1a, #1a1a2e); justify-content: flex-start; padding-top: 48px; }
+    #resultsPage h1 { font-size: 2.2rem; margin-bottom: 6px; }
+    .subtitle { color: #aaa; margin-bottom: 20px; }
+    .live-dot { display: inline-block; width: 10px; height: 10px; background: #f44336; border-radius: 50%; margin-right: 6px; animation: pulse 1s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.4;transform:scale(0.8)} }
+    .total-badge { background: #4fc3f7; color: #0f0f1a; padding: 6px 20px; border-radius: 20px; font-weight: bold; margin-bottom: 36px; }
+    .bar-container { width: 100%; max-width: 620px; }
+    .bar-item { margin-bottom: 24px; }
+    .bar-label { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 1.1rem; }
+    .bar-track { background: rgba(255,255,255,0.08); border-radius: 8px; height: 32px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 8px; background: linear-gradient(90deg, #4fc3f7, #0288d1); transition: width 0.8s ease; }
+    .toggle-btn { margin-top: 40px; background: transparent; border: 2px solid #4fc3f7; color: #4fc3f7; padding: 12px 32px; border-radius: 12px; font-size: 1rem; cursor: pointer; transition: all 0.2s; }
+    .toggle-btn:hover { background: #4fc3f7; color: #0f0f1a; }
+    .fab { position: fixed; bottom: 24px; right: 24px; background: #4fc3f7; color: #0f0f1a; border: none; border-radius: 50px; padding: 14px 22px; font-size: 1rem; font-weight: bold; cursor: pointer; box-shadow: 0 4px 20px rgba(79,195,247,0.4); z-index: 999; }
+  </style>
+</head>
+<body>
+
+<!-- VOTE PAGE -->
+<div class="page active" id="votePage">
+  <h1>📱 Welche App nutzt du täglich am meisten?</h1>
+  <p>Tippe auf deine Antwort – wir sehen sie live!</p>
+  <div class="options-grid">
+    <button class="option-btn" onclick="vote('Instagram', this)"><span class="emoji">📸</span>Instagram</button>
+    <button class="option-btn" onclick="vote('WhatsApp', this)"><span class="emoji">💬</span>WhatsApp</button>
+    <button class="option-btn" onclick="vote('YouTube', this)"><span class="emoji">▶️</span>YouTube</button>
+    <button class="option-btn" onclick="vote('TikTok', this)"><span class="emoji">🎵</span>TikTok</button>
+  </div>
+  <div id="votedMsg">
+    <span class="big">✅</span>
+    <p>Deine Stimme wurde gezählt!<br>Live-Ergebnisse laufen auf der Präsentation.</p>
+  </div>
+</div>
+
+<!-- RESULTS PAGE -->
+<div class="page" id="resultsPage">
+  <h1>🗳️ Live-Ergebnisse</h1>
+  <p class="subtitle"><span class="live-dot"></span>Echtzeit via Firebase Firestore</p>
+  <div class="total-badge" id="totalBadge">0 Stimmen</div>
+  <div class="bar-container" id="barContainer"></div>
+  <button class="toggle-btn" onclick="showPage('votePage')">← Zurück zum Abstimmen</button>
+</div>
+
+<!-- Floating Button -->
+<button class="fab" onclick="showPage('resultsPage')">📊 Ergebnisse</button>
+
+<script>
+  const firebaseConfig = {
+    apiKey: "AIzaSyClNqsDEsmwGi1tL6i7TOrHVCq9pOoVQEQ",
+    authDomain: "praesi-94f94.firebaseapp.com",
+    projectId: "praesi-94f94",
+    storageBucket: "praesi-94f94.firebasestorage.app",
+    messagingSenderId: "570138939244",
+    appId: "1:570138939244:web:fb40861c92ab4eb557ad49"
+  };
+
+  firebase.initializeApp(firebaseConfig);
+  const db = firebase.firestore();
+  const votesRef = db.collection("votes").doc("results");
+
+  const options = ['Instagram','WhatsApp','YouTube','TikTok'];
+  const emojis = { Instagram:'📸', WhatsApp:'💬', YouTube:'▶️', TikTok:'🎵' };
+  let hasVoted = false;
+
+  // Init doc if not exists
+  votesRef.get().then(snap => {
+    if (!snap.exists) {
+      const init = {};
+      options.forEach(o => init[o] = 0);
+      votesRef.set(init);
+    }
+  });
+
+  // Realtime listener
+  votesRef.onSnapshot(snap => {
+    if (!snap.exists) return;
+    const data = snap.data();
+    const total = options.reduce((s, o) => s + (data[o] || 0), 0);
+    document.getElementById('totalBadge').textContent = total + ' Stimmen insgesamt';
+    renderBars(data, total);
+  });
+
+  function renderBars(data, total) {
+    const container = document.getElementById('barContainer');
+    const sorted = [...options].sort((a,b) => (data[b]||0) - (data[a]||0));
+    container.innerHTML = '';
+    sorted.forEach(opt => {
+      const count = data[opt] || 0;
+      const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+      const item = document.createElement('div');
+      item.className = 'bar-item';
+      item.innerHTML = `
+        <div class="bar-label">
+          <span>${emojis[opt]} ${opt}</span>
+          <span>${count} Stimmen (${pct}%)</span>
+        </div>
+        <div class="bar-track">
+          <div class="bar-fill" style="width:${pct}%"></div>
+        </div>
+      `;
+      container.appendChild(item);
+    });
+  }
+
+  function vote(option, btn) {
+    if (hasVoted) return;
+    hasVoted = true;
+    document.querySelectorAll('.option-btn').forEach(b => b.disabled = true);
+    btn.classList.add('selected');
+    document.getElementById('votedMsg').style.display = 'flex';
+    const update = {};
+    update[option] = firebase.firestore.FieldValue.increment(1);
+    votesRef.update(update);
+  }
+
+  function showPage(id) {
+    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+    document.getElementById(id).classList.add('active');
+    document.querySelector('.fab').style.display = id === 'resultsPage' ? 'none' : 'block';
+  }
+</script>
+</body>
+</html>
